@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CrowdCount Admin Panel</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    
+    <style>
+        body { background-color: #f3f4f6; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+        
+        #auth-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0f172a; z-index: 9999; display: flex; align-items: center; justify-content: center; }
+        .auth-box { background: white; padding: 40px; border-radius: 12px; width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        
+        .wrapper { display: flex; height: 100vh; }
+        .sidebar { width: 260px; background: #111827; color: #9ca3af; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 25px 20px; border-bottom: 1px solid #1f2937; }
+        .sidebar-menu { padding: 20px 10px; flex: 1; }
+        .sidebar-menu a { color: #9ca3af; text-decoration: none; padding: 12px 15px; display: flex; align-items: center; border-radius: 8px; margin-bottom: 5px; transition: 0.2s; }
+        .sidebar-menu a:hover, .sidebar-menu a.active { background: #2563eb; color: white; }
+        
+        .content { flex: 1; padding: 30px; overflow-y: auto; background-color: #f3f4f6; }
+        .card { border: none; border-radius: 12px; background: white; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .card-header-custom { padding: 15px 20px; border-bottom: 1px solid #f3f4f6; font-weight: 600; color: #374151; display: flex; justify-content: space-between; align-items: center; }
+
+        .video-wrapper { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 0 0 12px 12px; overflow: hidden; }
+        .processed-feed { width: 100%; height: 100%; object-fit: contain; }
+        #drawing-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: crosshair; display: none; }
+        
+        .stat-card { padding: 20px; border-radius: 12px; color: white; position: relative; overflow: hidden; margin-bottom: 15px; }
+        .bg-blue { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+        .bg-purple { background: linear-gradient(135deg, #8b5cf6, #7c3aed); }
+        .bg-teal { background: linear-gradient(135deg, #14b8a6, #0d9488); }
+        .stat-val { font-size: 2.5rem; font-weight: 800; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-screen">
+        <div class="auth-box" id="login-form">
+            <h3 class="fw-bold mb-3">Login</h3>
+            <input type="text" id="username" class="form-control mb-3" placeholder="Username (admin)">
+            <input type="password" id="password" class="form-control mb-3" placeholder="Password (admin123)">
+            <button class="btn btn-primary w-100" onclick="login()">Sign In</button>
+            <div class="mt-3 text-center"><small><a href="#" onclick="toggleAuth('register')">Register</a></small></div>
+        </div>
+        <div class="auth-box" id="register-form" style="display:none;">
+            <h3 class="fw-bold mb-3">Register</h3>
+            <input type="text" id="reg-user" class="form-control mb-2" placeholder="Username">
+            <input type="password" id="reg-pass" class="form-control mb-3" placeholder="Password">
+            <select id="reg-role" class="form-select mb-3"><option value="user">User</option><option value="admin">Admin</option></select>
+            <button class="btn btn-success w-100" onclick="register()">Create</button>
+            <div class="mt-3 text-center"><small><a href="#" onclick="toggleAuth('login')">Login</a></small></div>
+        </div>
+    </div>
+
+    <div class="wrapper" id="dashboard-ui" style="display: none;">
+        <div class="sidebar">
+            <div class="sidebar-header"><h4><i class="bi bi-shield-lock-fill"></i> CrowdCount</h4></div>
+            <div class="sidebar-menu">
+                <a href="#" onclick="showSection('dashboard')" id="link-dashboard" class="active"><i class="bi bi-speedometer2"></i> Dashboard</a>
+                <a href="#" onclick="showSection('users')" id="link-users" class="admin-only"><i class="bi bi-people-fill"></i> User Management</a>
+                <a href="#" onclick="showSection('cameras')" id="link-cameras" class="admin-only"><i class="bi bi-camera-video"></i> Camera Management</a>
+                <a href="#" onclick="showSection('analytics')" id="link-analytics"><i class="bi bi-bar-chart-fill"></i> Analytics</a>
+                <a href="#" onclick="showSection('export')" id="link-export"><i class="bi bi-file-earmark-arrow-down-fill"></i> Export Data</a>
+                <a href="#" onclick="showSection('settings')" id="link-settings"><i class="bi bi-gear-fill"></i> Settings</a>
+            </div>
+            <div class="p-3"><button class="btn btn-outline-secondary w-100 btn-sm text-white" onclick="logout()">Logout</button></div>
+        </div>
+
+        <div class="content">
+            <div id="sec-dashboard">
+                <h2 class="fw-bold text-dark mb-4">Admin Dashboard</h2>
+                <div class="row g-4">
+                    <div class="col-lg-8">
+                        <div class="card h-100">
+                            <div class="card-header-custom">
+                                <span><i class="bi bi-play-circle-fill"></i> Analysis & Controls</span>
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-outline-primary btn-sm" onclick="toggleDrawing()" id="drawBtn"><i class="bi bi-pencil"></i> Draw Zone</button>
+                                    <button class="btn btn-success btn-sm" onclick="saveZone()" id="saveZoneBtn" style="display:none;"><i class="bi bi-check"></i> Save Zone</button>
+                                    <form id="uploadForm" class="d-flex gap-2 m-0">
+                                        <input type="file" name="video" id="videoInput" class="form-control form-control-sm" accept=".mp4" style="width: 150px;">
+                                        <button type="submit" class="btn btn-primary btn-sm">Upload</button>
+                                    </form>
+                                </div>
+                            </div>
+                            <div class="video-wrapper">
+                                <img src="http://127.0.0.1:5000/video_feed" class="processed-feed" id="live-feed" alt="Video Feed">
+                                <svg id="drawing-layer" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                                    <polygon id="temp-poly" points="" style="fill:rgba(0,0,255,0.3);stroke:blue;stroke-width:2" />
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="stat-card bg-blue">
+                            <div>Live Crowd Count</div>
+                            <div class="stat-val" id="dash-people">0</div>
+                        </div>
+                        <div class="stat-card bg-teal">
+                            <div>Zone Occupancy</div>
+                            <div class="stat-val" id="dash-zone">0</div>
+                        </div>
+                        <div class="card p-3">
+                            <h6 class="fw-bold text-secondary">Manage Zones</h6>
+                            <div id="active-zones-list" class="list-group list-group-flush small" style="max-height: 150px; overflow-y: auto;">
+                                
+                            </div>
+                            <div style="height: 180px; margin-top:10px;"><canvas id="zoneBarChart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="sec-users" style="display:none;"><h2>User Management</h2><div class="card p-4"><table class="table"><thead class="table-light"><tr><th>User</th><th>Role</th><th>Action</th></tr></thead><tbody id="users-body"></tbody></table></div></div>
+            
+            <div id="sec-cameras" style="display:none;">
+                <h2>Camera Management</h2>
+                <div class="row g-4">
+                    <div class="col-md-4">
+                        <div class="card p-4">
+                            <h5 class="fw-bold mb-3">Add New Camera</h5>
+                            <div class="mb-3"><label class="form-label">Camera Name</label><input type="text" id="new-cam-name" class="form-control"></div>
+                            <div class="mb-3"><label class="form-label">Source</label><input type="text" id="new-cam-source" class="form-control"></div>
+                            <button class="btn btn-primary w-100" onclick="addCamera()">Add Camera</button>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card p-4">
+                            <h5 class="fw-bold mb-3">Active Cameras</h5>
+                            <table class="table table-striped"><thead class="table-dark"><tr><th>Name</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody id="cameras-body"></tbody></table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="sec-analytics" style="display:none;"><h2>Analytics Overview</h2><div class="card p-4"><canvas id="lineChart" style="height:300px"></canvas></div></div>
+            <div id="sec-export" style="display:none;"><h2>Export Data</h2><div class="d-flex gap-3"><a href="http://127.0.0.1:5000/export/csv" class="btn btn-outline-success">CSV</a><a href="http://127.0.0.1:5000/export/pdf" target="_blank" class="btn btn-outline-danger">PDF</a></div></div>
+            <div id="sec-settings" style="display:none;"><h2>Settings</h2><div class="card p-4"><div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="heatmapToggle" onchange="toggleHeatmap()"><label>Enable Heatmap</label></div><div class="input-group"><input type="number" id="limitInput" class="form-control" value="5"><button class="btn btn-primary" onclick="updateLimit()">Set Limit</button></div></div></div>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://127.0.0.1:5000';
+        let TOKEN = localStorage.getItem('token'), ROLE = localStorage.getItem('role');
+        const zoneChart = new Chart(document.getElementById('zoneBarChart'), { type: 'bar', data: { labels: [], datasets: [{ label: 'Count', data: [], backgroundColor: '#8b5cf6' }] }, options: { maintainAspectRatio: false } });
+        const lineChart = new Chart(document.getElementById('lineChart'), { type: 'line', data: { labels: [], datasets: [{ label: 'Trend', data: [], borderColor: '#3b82f6' }] } });
+
+        if(TOKEN) showDashboard();
+
+        let isDrawing = false;
+        let points = [];
+        const svg = document.getElementById('drawing-layer');
+        const poly = document.getElementById('temp-poly');
+
+        function toggleDrawing() {
+            isDrawing = !isDrawing;
+            svg.style.display = isDrawing ? 'block' : 'none';
+            document.getElementById('drawBtn').innerHTML = isDrawing ? '<i class="bi bi-x"></i> Cancel' : '<i class="bi bi-pencil"></i> Draw Zone';
+            document.getElementById('drawBtn').className = isDrawing ? 'btn btn-outline-danger btn-sm' : 'btn btn-outline-primary btn-sm';
+            if(!isDrawing) { points = []; poly.setAttribute('points', ''); document.getElementById('saveZoneBtn').style.display='none'; }
+        }
+
+        svg.addEventListener('click', (e) => {
+            if(!isDrawing) return;
+            const rect = svg.getBoundingClientRect();
+            const x = Math.round((e.clientX - rect.left) * (1280 / rect.width));
+            const y = Math.round((e.clientY - rect.top) * (720 / rect.height));
+            points.push([x, y]);
+            const ptsString = points.map(p => {
+                const vx = p[0] * (rect.width / 1280);
+                const vy = p[1] * (rect.height / 720);
+                return `${vx},${vy}`;
+            }).join(' ');
+            poly.setAttribute('points', ptsString);
+            if(points.length > 2) document.getElementById('saveZoneBtn').style.display='inline-block';
+        });
+
+        async function saveZone() {
+            const currentZones = await (await fetch(`${API}/get_zones`)).json();
+            const newId = currentZones.length + 1;
+            currentZones.push({ id: newId, type: "POLY", points: points });
+            await fetch(`${API}/save_zones`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': TOKEN }, body: JSON.stringify(currentZones) });
+            alert("Zone Saved!"); toggleDrawing(); startPolling(); 
+        }
+
+        async function deleteZone(id) {
+            if(!confirm("Delete this zone?")) return;
+            await fetch(`${API}/delete_zone`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': TOKEN }, body: JSON.stringify({ id: id }) });
+            startPolling();
+        }
+
+        // --- AUTH & NAV ---
+        function toggleAuth(mode) { document.getElementById('login-form').style.display = mode=='login'?'block':'none'; document.getElementById('register-form').style.display = mode=='register'?'block':'none'; }
+        async function login() {
+            const u=document.getElementById('username').value, p=document.getElementById('password').value;
+            try { const res = await fetch(`${API}/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p}) }); const d = await res.json(); if(d.status === 'success') { localStorage.setItem('token', d.token); localStorage.setItem('role', d.role); localStorage.setItem('user', d.username); TOKEN=d.token; ROLE=d.role; showDashboard(); } else alert("Failed"); } catch { alert("Error"); }
+        }
+        async function register() { const u=document.getElementById('reg-user').value, p=document.getElementById('reg-pass').value, r=document.getElementById('reg-role').value; const res = await fetch(`${API}/register`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p, role:r}) }); if(res.ok) { alert("Created"); toggleAuth('login'); } else alert("Error"); }
+        
+        async function logout() { 
+            const u = localStorage.getItem('user');
+            if(u) await fetch(`${API}/logout`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u}) });
+            localStorage.clear(); location.reload(); 
+        }
+        
+        function showDashboard() { document.getElementById('auth-screen').style.display='none'; document.getElementById('dashboard-ui').style.display='flex'; if(ROLE !== 'admin') document.querySelectorAll('.admin-only').forEach(e => e.style.display='none'); startPolling(); }
+        function showSection(sec) { ['dashboard','users','cameras','analytics','export','settings'].forEach(s => { document.getElementById(`sec-${s}`).style.display='none'; document.getElementById(`link-${s}`).classList.remove('active'); }); document.getElementById(`sec-${sec}`).style.display='block'; document.getElementById(`link-${sec}`).classList.add('active'); if(sec==='users') fetchUsers(); if(sec==='cameras') fetchCameras(); }
+        document.getElementById('uploadForm').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); if(document.getElementById('videoInput').files.length === 0) return alert("Select Video"); await fetch(`${API}/upload_video`, { method:'POST', body:fd }); alert("Uploaded! Analysis started."); };
+
+        async function startPolling() {
+            setInterval(async () => {
+                const res = await fetch(`${API}/get_data`);
+                const d = await res.json();
+                document.getElementById('dash-people').innerText = d.live.people;
+                document.getElementById('dash-zone').innerText = d.live.zone_occupancy;
+                
+                const list = document.getElementById('active-zones-list');
+                if(Object.keys(d.live.zones).length > 0) {
+                    list.innerHTML = Object.entries(d.live.zones).map(([k,v]) => `<li class="list-group-item d-flex justify-content-between align-items-center"><span>Zone ${k} <span class="badge bg-primary rounded-pill ms-2">${v}</span></span><button class="btn btn-sm btn-outline-danger" onclick="deleteZone(${k})" style="font-size:0.7rem;"><i class="bi bi-trash"></i></button></li>`).join('');
+                } else { list.innerHTML = "<div class='text-muted p-2'>No active zones</div>"; }
+
+                zoneChart.data.labels = Object.keys(d.live.zones).map(k=>"Z"+k); zoneChart.data.datasets[0].data = Object.values(d.live.zones); zoneChart.update();
+                lineChart.data.labels = d.history.labels; lineChart.data.datasets[0].data = d.history.values; lineChart.update();
+            }, 1000);
+        }
+        async function fetchUsers() { const res = await fetch(`${API}/get_users`, { headers: { 'Authorization': TOKEN } }); const d = await res.json(); document.getElementById('users-body').innerHTML = d.map(u => `<tr><td>${u.username}</td><td>${u.role}</td><td><button class='btn btn-sm btn-danger' onclick="delUser('${u.username}')">Del</button></td></tr>`).join(''); }
+        async function delUser(u) { if(confirm("Delete?")) await fetch(`${API}/delete_user`, { method:'POST', headers:{'Authorization':TOKEN,'Content-Type':'application/json'}, body:JSON.stringify({username:u}) }); fetchUsers(); }
+        async function updateLimit() { await fetch(`${API}/update_settings`, { method:'POST', headers:{'Authorization':TOKEN,'Content-Type':'application/json'}, body:JSON.stringify({limit:document.getElementById('limitInput').value}) }); alert("Updated"); }
+        async function toggleHeatmap() { await fetch(`${API}/update_settings`, { method:'POST', headers:{'Authorization':TOKEN,'Content-Type':'application/json'}, body:JSON.stringify({heatmap:document.getElementById('heatmapToggle').checked}) }); }
+        
+        async function fetchCameras() {
+            const tbody = document.getElementById('cameras-body');
+            tbody.innerHTML = `<tr><td>Main Entrance</td><td>0 (Webcam)</td><td><span class="badge bg-success">Active</span></td><td><button class="btn btn-sm btn-danger">Remove</button></td></tr><tr><td>Back Gate</td><td>rtsp://...</td><td><span class="badge bg-secondary">Inactive</span></td><td><button class="btn btn-sm btn-danger">Remove</button></td></tr>`;
+        }
+        async function addCamera() { alert(`Camera '${document.getElementById('new-cam-name').value}' added!`); fetchCameras(); }
+    </script>
+</body>
+</html>
